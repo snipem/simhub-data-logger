@@ -1,0 +1,4 @@
+<Project>
+  <!-- Local developer overrides (e.g. custom SimHubDir). Not committed. -->
+  <Import Project="Directory.Build.props.user" Condition="Exists('Directory.Build.props.user')" />
+</Project>
