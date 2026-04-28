@@ -14,10 +14,7 @@ A SimHub plugin that logs all available game data to CSV files, one row per comp
 
 ### Plugin icon
 
-![Floppy disk icon](Resources/floppy-disk.svg)
-
 The floppy disk icon is derived from
 [**3 5 floppy diskette.svg**](https://commons.wikimedia.org/wiki/File:3_5_floppy_diskette.svg)
 by **Qurren**, published on Wikimedia Commons under the **Public Domain** (CC0).
-It has been converted to monochrome and is stored in [`Resources/floppy-disk.svg`](Resources/floppy-disk.svg).
-The WPF plugin icon is rendered from the same geometry at runtime via `FloppyDiskIcon.cs`.
+It has been converted to monochrome WPF geometry for use as the SimHub plugin icon.
