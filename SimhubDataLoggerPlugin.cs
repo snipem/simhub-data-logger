@@ -21,13 +21,17 @@ namespace SimhubDataLogger
         public ImageSource PictureIcon => FloppyDiskIcon.Create();
         public string LeftMenuTitle => "Data Logger";
 
-        private SettingsPanel _settingsPanel;
+        private volatile SettingsPanel _settingsPanel;
         private StreamWriter _writer;
         private string _currentLogFile;
-        private List<string> _headers;       // null until first lap
-        private List<string> _pluginProps;   // plugin property names only
+        private List<string> _headers;
+        private List<string> _pluginProps;
         private bool _headerWritten;
-        private int _lastCompletedLaps = -1;
+        private int _sessionId;
+        private string _lastGameName;
+        private DateTime _lastIntervalLog = DateTime.MinValue;
+        private readonly object _entriesLock = new object();
+        private readonly List<LogEntry> _recentEntries = new List<LogEntry>(50);
 
         // StatusDataBase scalar properties — collected once at startup
         private static readonly PropertyInfo[] StatusProps = typeof(StatusDataBase)
@@ -41,29 +45,36 @@ namespace SimhubDataLogger
         public void Init(PluginManager pluginManager)
         {
             Settings = this.ReadCommonSettings("SimhubDataLogger", () => new LoggerSettings());
+            // SimHub fires NewLap once per completed lap, already debounced and
+            // game-aware — no need to watch CompletedLaps manually.
+            pluginManager.NewLap += OnNewLap;
+            pluginManager.SessionRestart += OnSessionRestart;
         }
 
-        public void DataUpdate(PluginManager pluginManager, ref GameData data)
+        public void End(PluginManager pluginManager)
         {
-            if (data?.NewData == null) return;
+            pluginManager.NewLap -= OnNewLap;
+            pluginManager.SessionRestart -= OnSessionRestart;
+            CloseWriter();
+            this.SaveCommonSettings("SimhubDataLogger", Settings);
+        }
 
-            int completedLaps = data.NewData.CompletedLaps;
+        // ── Lap mode: triggered by SimHub's own lap detection ───────────────
 
-            // Session restart or first run — reset state and open a new file
-            if (data.NewData.IsSessionRestart || _lastCompletedLaps > completedLaps)
-            {
-                CloseWriter();
-                _headers = null;
-                _lastCompletedLaps = completedLaps;
-                return;
-            }
+        private void OnNewLap(int completedLapNumber, bool testLap,
+                               PluginManager pluginManager, ref GameData data)
+        {
+            if (!Settings.LogOnLap) return;
+            if (data.NewData == null) return;
 
-            // No new lap
-            if (completedLaps == _lastCompletedLaps) return;
-            _lastCompletedLaps = completedLaps;
+            string gameName = data.GameName ?? "";
 
             EnsureWriter(pluginManager, data);
-            if (_writer == null) return;
+            if (_writer == null)
+            {
+                PushEntry(LogEntry.Error(gameName, "Failed to open log file"));
+                return;
+            }
 
             if (!_headerWritten)
             {
@@ -73,12 +84,69 @@ namespace SimhubDataLogger
 
             _writer.WriteLine(CsvLine(BuildRow(pluginManager, data)));
             _writer.Flush();
+
+            PushEntry(LogEntry.Lap(_sessionId, completedLapNumber, gameName));
         }
 
-        public void End(PluginManager pluginManager)
+        private void OnSessionRestart(PluginManager pluginManager)
         {
+            PushEntry(LogEntry.Reset("", "SessionRestart event"));
             CloseWriter();
-            this.SaveCommonSettings("SimhubDataLogger", Settings);
+            _headers = null;
+            _lastIntervalLog = DateTime.MinValue;
+        }
+
+        // ── Interval mode: driven by DataUpdate ─────────────────────────────
+
+        public void DataUpdate(PluginManager pluginManager, ref GameData data)
+        {
+            if (data?.NewData == null) return;
+
+            string gameName = "";
+            try { gameName = data.GameName ?? ""; } catch { }
+
+            if (gameName != _lastGameName)
+            {
+                if (_lastGameName != null)
+                    PushEntry(LogEntry.GameChange(gameName, _lastGameName));
+                _lastGameName = gameName;
+            }
+
+            int intervalMs = Settings.LogIntervalMs;
+            if (intervalMs <= 0) return;
+
+            if ((DateTime.Now - _lastIntervalLog).TotalMilliseconds < intervalMs) return;
+            _lastIntervalLog = DateTime.Now;
+
+            EnsureWriter(pluginManager, data);
+            if (_writer == null)
+            {
+                PushEntry(LogEntry.Error(gameName, "Failed to open log file"));
+                return;
+            }
+
+            if (!_headerWritten)
+            {
+                _writer.WriteLine(CsvLine(_headers));
+                _headerWritten = true;
+            }
+
+            _writer.WriteLine(CsvLine(BuildRow(pluginManager, data)));
+            _writer.Flush();
+
+            PushEntry(LogEntry.Lap(_sessionId, data.NewData.CompletedLaps, gameName));
+        }
+
+        // ── UI ───────────────────────────────────────────────────────────────
+
+        private void PushEntry(LogEntry entry)
+        {
+            lock (_entriesLock)
+            {
+                if (_recentEntries.Count >= 50) _recentEntries.RemoveAt(0);
+                _recentEntries.Add(entry);
+            }
+            _settingsPanel?.AddLogEntry(entry);
         }
 
         public System.Windows.Controls.Control GetWPFSettingsControl(PluginManager pluginManager)
@@ -86,13 +154,18 @@ namespace SimhubDataLogger
             _settingsPanel = new SettingsPanel();
             _settingsPanel.Bind(Settings);
             _settingsPanel.UpdateCurrentFile(_currentLogFile);
+            List<LogEntry> snapshot;
+            lock (_entriesLock)
+                snapshot = new List<LogEntry>(_recentEntries);
+            _settingsPanel.PopulateLog(snapshot);
             _settingsPanel.SettingsChanged += () => this.SaveCommonSettings("SimhubDataLogger", Settings);
             return _settingsPanel;
         }
 
+        // ── File management ──────────────────────────────────────────────────
+
         private void EnsureWriter(PluginManager pluginManager, GameData data)
         {
-            // Build headers on first use so all plugins have had time to register
             if (_headers == null)
             {
                 _pluginProps = pluginManager.GetAllPropertiesNames()
@@ -119,6 +192,7 @@ namespace SimhubDataLogger
                 string file = Path.Combine(dir,
                     DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + ".csv");
 
+                _sessionId++;
                 _currentLogFile = file;
                 _writer = new StreamWriter(file, append: false);
                 _headerWritten = false;
@@ -138,6 +212,8 @@ namespace SimhubDataLogger
             _writer = null;
             _headerWritten = false;
         }
+
+        // ── Data helpers ─────────────────────────────────────────────────────
 
         private List<string> BuildRow(PluginManager pluginManager, GameData data)
         {

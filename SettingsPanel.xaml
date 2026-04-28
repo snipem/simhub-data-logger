@@ -12,6 +12,38 @@
 
         <Separator Margin="0,0,0,16"/>
 
+        <!-- Logging trigger -->
+        <TextBlock Text="When to log" FontWeight="SemiBold" Margin="0,0,0,8"/>
+
+        <CheckBox x:Name="chkLogOnLap"
+                  Content="Log on lap completion  (default)"
+                  Checked="ChkLogOnLap_Changed"
+                  Unchecked="ChkLogOnLap_Changed"
+                  Margin="0,0,0,10"/>
+
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,4" VerticalAlignment="Center">
+            <TextBlock Text="Log every" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <TextBox x:Name="txtIntervalMs"
+                     Width="70"
+                     Padding="4,3"
+                     VerticalContentAlignment="Center"
+                     TextChanged="TxtIntervalMs_TextChanged"/>
+            <TextBlock Text="ms  (0 = off)" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="Gray"/>
+        </StackPanel>
+
+        <Border Background="#FFF3CD" BorderBrush="#FFEEBA" BorderThickness="1"
+                CornerRadius="3" Padding="8,6" Margin="0,4,0,0"
+                x:Name="pnlIntervalWarning" Visibility="Collapsed">
+            <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="#856404">
+                <Run FontWeight="SemiBold">Warning:</Run>
+                <Run>Interval logging writes one row every</Run>
+                <Run x:Name="runIntervalMs">?</Run>
+                <Run>ms. At 100 ms that is ~36 000 rows/hour and files will grow very large very quickly. Use only for short diagnostic sessions.</Run>
+            </TextBlock>
+        </Border>
+
+        <Separator Margin="0,16,0,16"/>
+
         <!-- Output directory picker -->
         <TextBlock Text="Output Directory" FontWeight="SemiBold" Margin="0,0,0,6"/>
         <Grid>
@@ -36,6 +68,30 @@
         <TextBlock x:Name="txtCurrentFile" Foreground="Gray" FontSize="11"
                    Text="(none yet — starts on first completed lap)"
                    TextWrapping="Wrap"/>
+
+        <Separator Margin="0,16,0,0"/>
+
+        <!-- Recent laps log -->
+        <TextBlock Text="Recent Laps (last 50)" FontWeight="SemiBold" Margin="0,12,0,6"/>
+        <DataGrid x:Name="dgLog"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True"
+                  CanUserAddRows="False"
+                  CanUserDeleteRows="False"
+                  CanUserResizeRows="False"
+                  HeadersVisibility="Column"
+                  Height="200"
+                  FontSize="11"
+                  GridLinesVisibility="Horizontal">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Time"    Binding="{Binding Timestamp, StringFormat=HH:mm:ss}" Width="58"/>
+                <DataGridTextColumn Header="Kind"    Binding="{Binding Kind}"           Width="62"/>
+                <DataGridTextColumn Header="Session" Binding="{Binding SessionDisplay}" Width="52"/>
+                <DataGridTextColumn Header="Lap"     Binding="{Binding LapDisplay}"     Width="36"/>
+                <DataGridTextColumn Header="Game"    Binding="{Binding Game}"           Width="*"/>
+                <DataGridTextColumn Header="Note"    Binding="{Binding Note}"           Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
 
     </StackPanel>
 </UserControl>
